@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Syncs the GoHighLevel BAC Blog into the bactrans-site repo as committed content.",
   "scripts": {
-    "sync": "node scripts/sync-ghl-blog.mjs"
+    "sync": "node scripts/sync-ghl-blog.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "node-html-parser": "^7.1.0"
