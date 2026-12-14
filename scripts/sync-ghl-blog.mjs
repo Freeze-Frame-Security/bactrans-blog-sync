@@ -58,29 +58,51 @@ async function fetchJSON(url, headers = {}) {
   return JSON.parse(await fetchText(url, headers));
 }
 
+// Hard stop for the listing loop: 200 pages = 10,000 posts, far beyond this blog.
+const MAX_LIST_PAGES = 200;
+
 /** List PUBLISHED posts (metadata only). Note: API returns 0 unless status is passed; limit<=50. */
 async function listPublishedPosts() {
   const out = [];
-  for (let offset = 0; ; offset += 50) {
+  const seen = new Set();
+  for (let page = 0, offset = 0; ; page++, offset += 50) {
+    // A full page that brings nothing new means the API is not advancing (offset ignored, a
+    // cached page 1, ...). Without this the loop never ends and the job runs to the 6h cap.
+    // Throw rather than break: a partial listing would make the prune delete live posts.
+    if (page >= MAX_LIST_PAGES) throw new Error(`GHL listing did not end after ${MAX_LIST_PAGES} pages; refusing to continue.`);
     const url = `https://services.leadconnectorhq.com/blogs/posts/all`
       + `?locationId=${LOCATION_ID}&blogId=${BLOG_ID}&limit=50&offset=${offset}&status=PUBLISHED`;
     const data = await fetchJSON(url, { Authorization: `Bearer ${PIT}`, Version: '2021-07-28', Accept: 'application/json' });
     const batch = data.blogs || [];
-    out.push(...batch);
+    const fresh = batch.filter((b) => {
+      const key = b?._id ?? b?.urlSlug ?? JSON.stringify(b);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (batch.length && !fresh.length) {
+      throw new Error(`GHL listing repeated at offset ${offset} (no new posts on a full page); refusing to continue.`);
+    }
+    out.push(...fresh);
     if (batch.length < 50) break;
   }
   return out;
 }
 
-/** Resolve the blog-post object out of a Nuxt __NUXT_DATA__ devalue array (shallow deref). */
-function parseRenderedPost(html) {
+/**
+ * Resolve the blog-post object out of a Nuxt __NUXT_DATA__ devalue array (shallow deref).
+ * The payload can hold more than one post-shaped object (related/recent posts), so prefer the one
+ * whose urlSlug is the slug we asked for; fall back to the first, as before.
+ */
+function parseRenderedPost(html, slug) {
   const m = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (!m) return null;
   let arr;
   try { arr = JSON.parse(m[1]); } catch { return null; }
   const deref = (v) => (typeof v === 'number' && v >= 0 && v < arr.length) ? arr[v] : v;
-  const ref = arr.find((el) => el && typeof el === 'object' && !Array.isArray(el)
+  const posts = arr.filter((el) => el && typeof el === 'object' && !Array.isArray(el)
     && 'rawHTML' in el && 'urlSlug' in el);
+  const ref = posts.find((el) => deref(el.urlSlug) === slug) || posts[0];
   if (!ref) return null;
   const g = (k) => deref(ref[k]);
   let author = g('author');
@@ -113,6 +135,10 @@ function squarespaceSlugFromStub(rawHTML) {
   const m = rawHTML.match(/\/bacblog\/([A-Za-z0-9._-]+)/);
   return m ? m[1] : null;
 }
+
+/** Escape decoded text for use inside HTML text or a double-quoted attribute. */
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function normalizeImg(src) {
   if (!src) return '';
@@ -177,7 +203,9 @@ async function fetchSquarespaceArticle(slug) {
       if (src) {
         const cap = block.querySelector('.image-caption');
         const capTxt = cap ? cap.text.trim() : '';
-        parts.push(`<figure><img src="${src}" alt="${(img.getAttribute('alt') || '').trim()}">${capTxt ? `<figcaption>${capTxt}</figcaption>` : ''}</figure>`);
+        // getAttribute()/.text return DECODED text: escape it again before splicing it into HTML.
+        parts.push(`<figure><img src="${escapeHtml(src)}" alt="${escapeHtml((img.getAttribute('alt') || '').trim())}">`
+          + `${capTxt ? `<figcaption>${escapeHtml(capTxt)}</figcaption>` : ''}</figure>`);
       }
     }
   }
@@ -212,7 +240,7 @@ async function main() {
     if (!slug) { console.warn(`  - skip post ${meta._id}: no urlSlug`); continue; }
     let rendered;
     try {
-      rendered = parseRenderedPost(await fetchText(`${BLOG_HOST}/post/${slug}`));
+      rendered = parseRenderedPost(await fetchText(`${BLOG_HOST}/post/${slug}`), slug);
     } catch (e) {
       console.warn(`  - ${slug}: render fetch failed (${e.message}); using list metadata only.`);
     }

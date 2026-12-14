@@ -22,6 +22,9 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    # A normal run takes ~20s. Without a cap a hung fetch holds the runner for GitHub's 6h
+    # default, and the concurrency group makes the next hourly run wait behind it.
+    timeout-minutes: 15
     steps:
       - name: Checkout this (automation) repo
         uses: actions/checkout@v4
