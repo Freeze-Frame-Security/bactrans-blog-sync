@@ -35,7 +35,7 @@ Squarespace /bacblog      (fallback for excerpt-stub posts)
   2. For each post, fetch the rendered page and parse `__NUXT_DATA__` (the API gives no body).
   3. If the body is an excerpt stub, pull the full article from the old Squarespace page. If that fails, skip the post.
   4. Sanitize to an allow-list of tags and attributes, and write `<slug>.json`.
-  5. Delete every `*.json` that was not written in this run.
+  5. Delete every `*.json` that was not written in this run. (Changed by PR #3: only files the sync wrote are deleted, and never from an empty listing or a run where a post failed.)
 - **Runtime:** about 20 s per run.
 
 ## 2. Exposure sweep (full history)
