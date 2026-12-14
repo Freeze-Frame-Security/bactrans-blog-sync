@@ -22,7 +22,9 @@ GHL "BAC Blog"  ──(hourly Action here)──▶  bactrans-site/src/content/b
 3. Sanitizes the HTML to a safe semantic subset and writes `<BLOG_OUT_DIR>/<slug>.json`.
 4. Prunes local posts that were unpublished/deleted in GHL. Only files the sync wrote are pruned:
    `"source"` is `ghl` or `squarespace-fallback`, or there is no `"source"` but there is a `"ghlId"`.
-   Posts authored on the site itself (`"source": "site"`) share the folder and are always left alone.
+   Posts authored on the site itself (`"source": "site"`) share the folder and are never pruned. The one
+   exception: if GHL publishes a post with the same slug, GHL's copy replaces the file (GHL is the source
+   of truth) and the run logs a `::notice::`; from then on the post is the sync's.
 
 The workflow (`.github/workflows/sync.yml`) checks out the private site repo with a scoped token, runs the
 sync into it, and pushes any changes. The push triggers the site's existing Cloudflare build.

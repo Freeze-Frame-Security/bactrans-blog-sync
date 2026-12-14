@@ -102,8 +102,9 @@ async function listPublishedPosts() {
 
 /**
  * Resolve the blog-post object out of a Nuxt __NUXT_DATA__ devalue array (shallow deref).
- * The payload can hold more than one post-shaped object (related/recent posts), so prefer the one
- * whose urlSlug is the slug we asked for; fall back to the first, as before.
+ * The payload can hold more than one post-shaped object (related/recent posts), so take the one
+ * whose urlSlug is the slug we asked for. Fall back only when there is a single post object: with
+ * several and none matching, any pick could publish another post's body under this slug.
  */
 function parseRenderedPost(html, slug) {
   const m = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
@@ -113,7 +114,7 @@ function parseRenderedPost(html, slug) {
   const deref = (v) => (typeof v === 'number' && v >= 0 && v < arr.length) ? arr[v] : v;
   const posts = arr.filter((el) => el && typeof el === 'object' && !Array.isArray(el)
     && 'rawHTML' in el && 'urlSlug' in el);
-  const ref = posts.find((el) => deref(el.urlSlug) === slug) || posts[0];
+  const ref = posts.find((el) => deref(el.urlSlug) === slug) || (posts.length === 1 ? posts[0] : null);
   if (!ref) return null;
   const g = (k) => deref(ref[k]);
   let author = g('author');
@@ -170,7 +171,9 @@ function normalizeImg(src) {
 function isSafeUrl(url, { allowHttp = false } = {}) {
   let u = (url || '').trim();
   if (allowHttp) u = u.replace(/^http:\/\//i, 'https://');
-  if (!u || /[\s\u0000-\u001f\u007f]/.test(u)) return false;
+  // Backslashes are refused too: setAttribute() drops them when it writes the value back, which can
+  // turn a checked "/&\#47;host" into "/&#47;host", read by a browser as the off-site "//host".
+  if (!u || /[\s\u0000-\u001f\u007f\\]/.test(u)) return false;
   return /^\/(?![/\\])/.test(u) || /^https:\/\/[^/\\]/i.test(u)
     || /^(mailto|tel):./i.test(u) || /^#[\w-]*$/.test(u);
 }
@@ -201,7 +204,7 @@ function sanitize(html) {
         // src came out of getAttribute() decoded and setAttribute() writes it back raw, so "&" is
         // escaped again; otherwise a browser decodes it twice ("/&amp;sol;x" -> "/&sol;x" -> "//x").
         child.setAttribute('src', src.replace(/&/g, '&amp;'));
-        child.setAttribute('alt', alt);
+        child.setAttribute('alt', alt.replace(/&/g, '&amp;')); // decoded by getAttribute(), as src above
         child.setAttribute('loading', 'lazy');
       } else if (KEEP_TAGS.has(tag)) {
         const allowed = KEEP_ATTRS[tag] || [];
@@ -368,6 +371,10 @@ async function main() {
 
     writtenSlugs.add(slug);
     const file = path.join(OUT_DIR, `${slug}.json`);
+    // GHL is the source of truth: a GHL post replaces a site-authored file with the same slug, and the
+    // file is then the sync's (pruned if GHL later unpublishes it). Say so, since it changes ownership.
+    const prior = await readFile(file, 'utf-8').then(() => whyNotSyncOwned(file), () => null);
+    if (prior) console.log(`::notice::${slug}: GHL publishes this slug, so its copy replaces an existing file the sync did not write (${prior}).`);
     const json = JSON.stringify(doc, null, 2) + '\n';
     if (dryRun) {
       console.log(`  [dry-run] ${slug}: ${words} words, image=${doc.image}, source=${source}`);
