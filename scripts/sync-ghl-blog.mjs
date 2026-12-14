@@ -374,7 +374,7 @@ async function main() {
     // GHL is the source of truth: a GHL post replaces a site-authored file with the same slug, and the
     // file is then the sync's (pruned if GHL later unpublishes it). Say so, since it changes ownership.
     const prior = await readFile(file, 'utf-8').then(() => whyNotSyncOwned(file), () => null);
-    if (prior) console.log(`::notice::${slug}: GHL publishes this slug, so its copy replaces the site's own post (${prior}).`);
+    if (prior) console.log(`::notice::${slug}: GHL publishes this slug, so its copy replaces an existing file the sync did not write (${prior}).`);
     const json = JSON.stringify(doc, null, 2) + '\n';
     if (dryRun) {
       console.log(`  [dry-run] ${slug}: ${words} words, image=${doc.image}, source=${source}`);

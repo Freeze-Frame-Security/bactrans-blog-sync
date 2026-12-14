@@ -123,7 +123,7 @@ test('a GHL post replacing a site-authored post with the same slug is announced 
   const r = await runSync({ config: ghlConfig([article('shared', '')]), existing: { 'shared.json': { slug: 'shared', source: 'site' } } });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.json('shared.json').source, 'ghl');
-  assert.match(r.stdout, /::notice::shared: GHL publishes this slug/);
+  assert.match(r.stdout, /::notice::shared: GHL publishes this slug, so its copy replaces an existing file the sync did not write \(source is "site"\)/);
   // Once it is the sync's, later runs say nothing.
   const again = await runSync({ config: ghlConfig([article('shared', '')]), existing: { 'shared.json': r.json('shared.json') } });
   assert.doesNotMatch(again.stdout, /::notice::/);
@@ -135,7 +135,8 @@ test('rendered page: several post objects and none matching the slug publishes n
   const b = { ...article('other-b', '<p>NOR THIS</p>') };
   const page = nuxtPage({ ...b, urlSlug: 'renamed' }, { extra: [a] });
   const r = await runSync({ config: { listPages: [[{ _id: wanted._id, urlSlug: 'wanted' }]], posts: { wanted: { html: page } } } });
-  assert.ok(!r.files['wanted.json'] || !/NOT THIS ONE|NOR THIS/.test(r.files['wanted.json']), 'published another post\'s body');
+  assert.equal(r.code, 0, r.stderr); // skipped, like any post that fails to render; the run stays green
+  assert.equal(r.files['wanted.json'], undefined, 'published another post\'s body');
 });
 
 test('rendered page: a single post object is still used when its urlSlug differs', async () => {
